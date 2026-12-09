@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Build and install this repo's PL/SQL Developer (64-bit) plug-ins from WSL.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="$ROOT/target/x86_64-pc-windows-msvc/release"
+
+# Plug-ins in this repo: <name> <cargo package> <file name in the PlugIns folder>
+PLUGINS="
+1password onepassword_plsqldev 1Password.dll
+"
+plugin_names() { awk 'NF{print $1}' <<<"$PLUGINS" | tr '\n' ' ' | sed 's/ $//'; }
+plugin_field() { awk -v n="$1" -v f="$2" '$1==n{print $f}' <<<"$PLUGINS"; }
+
+# 64-bit installs under C:\Program Files, oldest first; PLSQLDEV_VERSION narrows it to one.
+versions() {
+  if [[ -n "${PLSQLDEV_VERSION:-}" ]]; then echo "$PLSQLDEV_VERSION"; return; fi
+  local d
+  for d in "/mnt/c/Program Files/PLSQL Developer "*/; do
+    [[ -f "$d/plsqldev.exe" ]] && basename "$d" | sed 's/^PLSQL Developer //'
+  done | sort -n
+}
+win_dir() { echo "C:\\Program Files\\PLSQL Developer $1\\PlugIns"; }
+wsl_dir() { echo "/mnt/c/Program Files/PLSQL Developer $1/PlugIns"; }
+
+usage() {
+  cat <<USAGE
+Usage: plsqldev.plugin <command> [plug-in]
+
+Commands:
+  build <plug-in>      cross-compile the plug-in DLL (cargo xwin, release)
+  install <plug-in>    build it, then copy it into the PlugIns folder of every 64-bit
+                       PL/SQL Developer under C:\\Program Files (one UAC prompt; the IDE must be closed)
+  uninstall <plug-in>  remove it from those PlugIns folders (one UAC prompt)
+  status [plug-in]     show built and installed copies, and whether PL/SQL Developer is running
+
+Plug-ins:         $(plugin_names)
+Versions found:   $(versions | tr '\n' ' ')
+
+Environment:
+  PLSQLDEV_VERSION  act on one PL/SQL Developer version only, e.g. 16
+
+Example:
+  plsqldev.plugin install 1password
+USAGE
+}
+
+select_plugin() {
+  PLUGIN="${1:-}"
+  if [[ -z "$PLUGIN" ]]; then
+    echo "error: name the plug-in (must be one of: $(plugin_names))" >&2; exit 2
+  fi
+  PACKAGE="$(plugin_field "$PLUGIN" 2)"
+  if [[ -z "$PACKAGE" ]]; then
+    echo "error: unknown plug-in '$PLUGIN' (must be one of: $(plugin_names))" >&2; exit 2
+  fi
+  DLL="$OUT/$PACKAGE.dll"
+  TARGET_NAME="$(plugin_field "$PLUGIN" 3)"
+}
+
+ide_running() { tasklist.exe /FI "IMAGENAME eq plsqldev.exe" 2>/dev/null | grep -qi plsqldev.exe; }
+
+require_ide_closed() {
+  if ide_running; then
+    echo "error: PL/SQL Developer is running and locks its plug-ins; close it and retry" >&2
+    exit 3
+  fi
+}
+
+require_versions() {
+  if [[ -z "$(versions)" ]]; then
+    echo "error: no 64-bit PL/SQL Developer found under C:\\Program Files" >&2
+    exit 5
+  fi
+}
+
+# Run PowerShell commands elevated (one UAC prompt on the Windows desktop) and wait for them.
+elevated() {
+  local cmd="$1"
+  powershell.exe -NoProfile -Command \
+    "\$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',\"$cmd\"; exit \$p.ExitCode"
+}
+
+cmd_build() {
+  (cd "$ROOT" && cargo xwin build --release -p "$PACKAGE")
+  echo "built: $DLL"
+}
+
+cmd_install() {
+  require_versions
+  require_ide_closed
+  cmd_build
+  local stage_win stage v ps="" failed=0
+  stage_win="$(powershell.exe -NoProfile -Command '[IO.Path]::GetTempPath()' | tr -d '\r')$TARGET_NAME"
+  stage="$(wslpath -u "$stage_win")"
+  cp "$DLL" "$stage"
+  for v in $(versions); do
+    ps+="Copy-Item -Force -LiteralPath '$stage_win' -Destination '$(win_dir "$v")\\$TARGET_NAME'; "
+  done
+  echo "copying $TARGET_NAME to versions: $(versions | tr '\n' ' ')(approve the UAC prompt)"
+  elevated "$ps"
+  rm -f "$stage"
+  for v in $(versions); do
+    if cmp -s "$DLL" "$(wsl_dir "$v")/$TARGET_NAME"; then
+      echo "installed: $(win_dir "$v")\\$TARGET_NAME"
+    else
+      echo "error: not installed in version $v (UAC declined?)" >&2; failed=1
+    fi
+  done
+  [[ $failed -eq 0 ]] || exit 4
+  echo "next: start PL/SQL Developer; if the plug-in is missing, enable it under Configure > Plug-Ins"
+}
+
+cmd_uninstall() {
+  require_versions
+  require_ide_closed
+  local v ps=""
+  for v in $(versions); do
+    if [[ -e "$(wsl_dir "$v")/$TARGET_NAME" ]]; then
+      ps+="Remove-Item -Force -LiteralPath '$(win_dir "$v")\\$TARGET_NAME'; "
+    fi
+  done
+  if [[ -z "$ps" ]]; then echo "$TARGET_NAME is not installed anywhere"; return 0; fi
+  echo "removing $TARGET_NAME (approve the UAC prompt)"
+  elevated "$ps"
+  for v in $(versions); do
+    if [[ -e "$(wsl_dir "$v")/$TARGET_NAME" ]]; then echo "error: still present in version $v" >&2; exit 4; fi
+  done
+  echo "removed"
+}
+
+status_one() {
+  local v f same
+  if [[ -f "$DLL" ]]; then echo "$PLUGIN built:  $(date -r "$DLL" '+%F %T')"; else echo "$PLUGIN built:  no"; fi
+  for v in $(versions); do
+    f="$(wsl_dir "$v")/$TARGET_NAME"
+    if [[ -f "$f" ]]; then
+      same="differs from build"; cmp -s "$DLL" "$f" && same="same as build"
+      echo "  version $v: installed $(date -r "$f" '+%F %T') ($same)"
+    else
+      echo "  version $v: not installed"
+    fi
+  done
+}
+
+cmd_status() {
+  local p
+  if [[ -n "${1:-}" ]]; then
+    select_plugin "$1"; status_one
+  else
+    for p in $(plugin_names); do select_plugin "$p"; status_one; done
+  fi
+  if ide_running; then
+    echo "ide: running $(powershell.exe -NoProfile -Command '(Get-Process plsqldev).Path' | tr -d '\r' | tr '\n' ' ')"
+  else
+    echo "ide: not running"
+  fi
+}
+
+case "${1:-}" in
+  build) select_plugin "${2:-}"; cmd_build ;;
+  install) select_plugin "${2:-}"; cmd_install ;;
+  uninstall) select_plugin "${2:-}"; cmd_uninstall ;;
+  status) cmd_status "${2:-}" ;;
+  ""|-h|--help|help) usage ;;
+  *) echo "error: unknown command '$1' (must be one of: build, install, uninstall, status)" >&2; usage >&2; exit 2 ;;
+esac
