@@ -1,7 +1,8 @@
-//! Shared parts of the PL/SQL Developer logon plug-ins: the Connect dialog and its table, the
-//! account cache, the title and proxy rules, and the calls into PL/SQL Developer.
+//! Shared parts of the PL/SQL Developer plug-ins: the Connect dialog and its table, the
+//! account cache, the title and proxy rules, the settings files, and the calls into PL/SQL
+//! Developer.
 //!
-//! A plug-in crate supplies only a [`store::Store`] (where accounts and passwords come from) and
+//! A logon plug-in crate supplies only a [`store::Store`] (where accounts and passwords come from) and
 //! a few names, then generates its DLL exports with [`export_plugin!`]:
 //!
 //! ```ignore
@@ -12,8 +13,11 @@
 //! plsqldev_core::export_plugin!(PLUGIN, "Vault connections", "Log on with credentials from Vault.");
 //! ```
 //!
-//! Every plug-in puts one button, labelled with its `name`, in the **Logon** group of the
+//! Every logon plug-in puts one button, labelled with its `name`, in the **Logon** group of the
 //! Plug-Ins ribbon tab.
+//!
+//! A plug-in without a Connect dialog (the production banner) writes its own exports and uses
+//! only [`ide`] and [`config`].
 //!
 //! Interface notes (PlugInDoc\plugindoc.pdf in the PL/SQL Developer install folder):
 //! - The DLL exports plain C functions; only `IdentifyPlugIn` is required.

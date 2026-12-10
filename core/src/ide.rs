@@ -1,7 +1,7 @@
 //! PL/SQL Developer callbacks. The IDE hands them over one by one through RegisterCallback;
 //! the numbers are those in PlugInDoc\Interface\PlugInIntf.pas.
 
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 use std::sync::OnceLock;
 
@@ -11,10 +11,14 @@ static CALLBACKS: [AtomicPtr<c_void>; SLOTS] = [const { AtomicPtr::new(std::ptr:
 /// The id PL/SQL Developer gave this plug-in in IdentifyPlugIn.
 static PLUGIN_ID: AtomicI32 = AtomicI32::new(0);
 
+const IDE_CONNECTED: usize = 11;
+const IDE_GET_CONNECTION_INFO: usize = 12;
 const IDE_GET_WINDOW_HANDLE: usize = 16;
 const IDE_SET_STATUS_MESSAGE: usize = 35;
 const IDE_SET_CONNECTION_AS: usize = 98;
 const IDE_CREATE_TOOL_BUTTON: usize = 150;
+const IDE_GET_CONNECTION_INFO_EX: usize = 240;
+const IDE_GET_WINDOW_CONNECTION: usize = 245;
 const IDE_REGISTER_SVG: usize = 270;
 
 pub fn set_plugin_id(id: c_int) {
@@ -82,4 +86,75 @@ pub fn set_connection_as(user: &str, password: *const u8, database: &str, connec
     let db = CString::new(database).map_err(|_| "database contains a zero byte")?;
     let as_ = CString::new(connect_as).map_err(|_| "bad connect-as value")?;
     Ok(f(user.as_ptr(), password.cast(), db.as_ptr(), as_.as_ptr()) != 0)
+}
+
+/// A connection as PL/SQL Developer describes it. The password the IDE hands over with it is
+/// never read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connection {
+    pub user: String,
+    pub database: String,
+    /// "SYSDBA", "SYSOPER", ...; empty or "Normal" for an ordinary logon, and empty when the
+    /// IDE did not say.
+    pub connect_as: String,
+}
+
+/// Copy a string the IDE owns (single-byte, zero-terminated; null reads as empty).
+fn text(p: *const c_char) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+}
+
+/// Whether the main session is logged on.
+pub fn connected() -> bool {
+    match slot(IDE_CONNECTED) {
+        Some(p) => {
+            let f: extern "C" fn() -> i32 = unsafe { std::mem::transmute(p) };
+            f() != 0
+        }
+        None => false,
+    }
+}
+
+/// The main connection (the one the object browser uses), if logged on. `connect_as` is empty:
+/// this call does not tell.
+pub fn main_connection() -> Option<Connection> {
+    if !connected() {
+        return None;
+    }
+    let p = slot(IDE_GET_CONNECTION_INFO)?;
+    let f: extern "C" fn(*mut *const c_char, *mut *const c_char, *mut *const c_char) =
+        unsafe { std::mem::transmute(p) };
+    let (mut user, mut password, mut database) = (std::ptr::null(), std::ptr::null(), std::ptr::null());
+    f(&mut user, &mut password, &mut database);
+    Some(Connection { user: text(user), database: text(database), connect_as: String::new() })
+}
+
+/// Entry `index` of the IDE's connection list (PL/SQL Developer 9 and later); None past its end.
+/// The list also holds connections that are not logged on.
+pub fn connection(index: c_int) -> Option<Connection> {
+    let p = slot(IDE_GET_CONNECTION_INFO_EX)?;
+    let f: extern "C" fn(
+        c_int,
+        *mut *const c_char,
+        *mut *const c_char,
+        *mut *const c_char,
+        *mut *const c_char,
+    ) -> i32 = unsafe { std::mem::transmute(p) };
+    let (mut user, mut password, mut database, mut connect_as) =
+        (std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null());
+    if index < 0 || f(index, &mut user, &mut password, &mut database, &mut connect_as) == 0 {
+        return None;
+    }
+    Some(Connection { user: text(user), database: text(database), connect_as: text(connect_as) })
+}
+
+/// The connection of the active child window (PL/SQL Developer 9 and later); None when there
+/// is no such window or it has no connection.
+pub fn window_connection() -> Option<Connection> {
+    let p = slot(IDE_GET_WINDOW_CONNECTION)?;
+    let f: extern "C" fn() -> c_int = unsafe { std::mem::transmute(p) };
+    connection(f())
 }

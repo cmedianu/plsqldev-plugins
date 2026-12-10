@@ -2,7 +2,7 @@
 name = "plsqldev_core"
 version = "1.1.0"
 edition = "2021"
-description = "Shared parts of the PL/SQL Developer logon plug-ins: dialog, table, cache, IDE calls"
+description = "Shared parts of the PL/SQL Developer plug-ins: logon dialog, table, cache, settings, IDE calls"
 license = "MIT"
 publish = false
 
