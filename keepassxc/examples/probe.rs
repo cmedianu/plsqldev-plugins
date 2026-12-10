@@ -27,7 +27,7 @@ fn load(path: &str) -> Result<Association, String> {
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
-        println!("usage: probe associate | list | get <uuid>   (env: KPXC_PROXY, KPXC_ASSOC)");
+        println!("usage: probe associate | list | get <uuid> | add-test   (env: KPXC_PROXY, KPXC_ASSOC)");
         return Ok(());
     };
     let proxy = std::env::var("KPXC_PROXY").map_err(|_| "set KPXC_PROXY to the keepassxc-proxy path")?;
@@ -65,6 +65,13 @@ fn run() -> Result<(), String> {
                 password.chars().count(),
                 t.elapsed().as_secs_f64()
             );
+        }
+        "add-test" => {
+            // Made-up data only: checks how KeePassXC titles and files an entry made by set-login.
+            let a = load(&assoc_path)?;
+            s.test_associate(&a)?;
+            s.add_login("oracle://tester@ZZTEST?proxies=X_ONE", "tester", "not-a-real-password", None)?;
+            println!("added a test entry; run 'list' to see its title");
         }
         other => return Err(format!("unknown command '{other}' (must be one of: associate, list, get)")),
     }

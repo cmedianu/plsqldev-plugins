@@ -221,6 +221,22 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Create an entry (`set-login` with no uuid). KeePassXC titles it with the URL's host; it
+    /// goes into the default browser group unless `group` gives an existing group's name and uuid.
+    pub fn add_login(&mut self, url: &str, login: &str, password: &str, group: Option<(&str, &str)>) -> Result<(), String> {
+        let (group, group_uuid) = group.unwrap_or(("", ""));
+        self.request(
+            "set-login",
+            json!({
+                "url": url, "submitUrl": url, "login": login, "password": password,
+                "uuid": "", "group": group, "groupUuid": group_uuid,
+            }),
+        )
+        .map(|_| ())
+    }
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.kill();
