@@ -5,7 +5,7 @@ Plug-ins for [PL/SQL Developer](https://www.allroundautomations.com/products/pl-
 | Plug-in | File | What it does |
 |---|---|---|
 | [1Password](1password/README.md) | `1Password.dll` | log on to Oracle with credentials kept in 1Password |
-| [Production banner](banner/README.md) | `ProdBanner.dll` | show a banner naming database and user while the connection in use is a production database |
+| [Connection banner](banner/README.md) | `ProdBanner.dll` | show a banner naming the database and user of the connection in use, red on production, green on development |
 
 ## Installing a release
 
@@ -46,9 +46,9 @@ plsqldev.plugin uninstall 1password   # remove it
 
 PL/SQL Developer locks loaded plug-ins, so close it before installing.
 
-### Production banner
+### Connection banner
 
-`plsqldev.plugin install banner` builds and installs `ProdBanner.dll`. It has no button: list your production databases in `%APPDATA%\plsqldev-plugins\banner.ini` (`production=SALES,HR`) and the banner shows on the title bar while the active window's connection is one of them. Details and the other settings are in the [banner README](banner/README.md).
+`plsqldev.plugin install banner` builds and installs `ProdBanner.dll`. It has no button: list your databases by environment in `%APPDATA%\plsqldev-plugins\banner.ini` (`production=SALES,HR`, `development=*DEV`) and the title bar shows the database and user of the active window's connection, red on production, green on development. Details and the other settings are in the [banner README](banner/README.md).
 
 ### Making a release
 

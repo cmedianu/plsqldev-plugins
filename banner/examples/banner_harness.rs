@@ -36,7 +36,7 @@ mod harness {
 
     /// user, database, connect as (zero-terminated).
     const CONNECTIONS: [[&str; 3]; 3] =
-        [["scott\0", "SALES\0", "Normal\0"], ["hr\0", "DEV\0", "Normal\0"], ["SYS\0", "sales\0", "SYSDBA\0"]];
+        [["scott\0", "SALES\0", "Normal\0"], ["hr\0", "SCRATCH\0", "Normal\0"], ["SYS\0", "sales\0", "SYSDBA\0"]];
 
     extern "C" fn ide_window_handle() -> c_int {
         MAIN.load(Ordering::Relaxed) as c_int
@@ -95,7 +95,7 @@ mod harness {
     use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
     unsafe fn banner() -> HWND {
-        FindWindowW(w("PlsqlDevProductionBanner").as_ptr(), null())
+        FindWindowW(w("PlsqlDevConnectionBanner").as_ptr(), null())
     }
     unsafe fn rect(hwnd: HWND) -> RECT {
         let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -127,7 +127,7 @@ mod harness {
         let appdata = std::env::temp_dir().join(format!("banner-harness-{}", std::process::id()));
         let settings = appdata.join("plsqldev-plugins");
         std::fs::create_dir_all(&settings).unwrap();
-        std::fs::write(settings.join("banner.ini"), "production = Sales, HR\n").unwrap();
+        std::fs::write(settings.join("banner.ini"), "production = Sales, HR\nunlisted = hide\n").unwrap();
         std::env::set_var("APPDATA", &appdata);
 
         let mut c = Checks(0);
@@ -207,7 +207,7 @@ mod harness {
             WINDOW.store(1, Ordering::Relaxed);
             call("OnWindowChange");
             pump(100);
-            c.check("hidden when the active window is on DEV", !shown());
+            c.check("hidden when the active window is on an unlisted database (unlisted=hide)", !shown());
 
             WINDOW.store(2, Ordering::Relaxed);
             call("OnWindowConnectionChange");
@@ -218,7 +218,7 @@ mod harness {
             MAIN_CONNECTION.store(1, Ordering::Relaxed);
             call("OnWindowChange");
             pump(100);
-            c.check("no window, main connection on DEV: hidden", !shown());
+            c.check("no window, main connection unlisted: hidden", !shown());
             MAIN_CONNECTION.store(0, Ordering::Relaxed);
             call("OnConnectionChange");
             pump(100);
@@ -247,12 +247,28 @@ mod harness {
             ShowWindow(main, SW_RESTORE);
             pump(300);
 
-            std::fs::write(settings.join("banner.ini"), "production = HR\n").unwrap();
+            std::fs::write(settings.join("banner.ini"), "production = HR\nunlisted = hide\n").unwrap();
             pump(1300);
             c.check("settings change picked up: SALES no longer production", !shown());
-            std::fs::write(settings.join("banner.ini"), "production = HR, SALES\ncolor = #1565C0\n").unwrap();
+            std::fs::write(settings.join("banner.ini"), "production = HR\n").unwrap();
             pump(1300);
-            c.check("settings change picked up: SALES production again", shown());
+            c.check("settings change picked up: unlisted databases get a banner by default", shown());
+            WINDOW.store(1, Ordering::Relaxed);
+            std::fs::write(settings.join("banner.ini"), "production = HR\ndevelopment = SCR*\n").unwrap();
+            call("OnWindowChange");
+            pump(1300);
+            c.check("development window shows a banner", shown());
+            println!("     pausing {pause} s");
+            pump(pause * 1000);
+            MAIN_CONNECTION.store(-1, Ordering::Relaxed);
+            WINDOW.store(-1, Ordering::Relaxed);
+            call("OnConnectionChange");
+            pump(100);
+            c.check("logged off, no window: hidden", !shown());
+            MAIN_CONNECTION.store(0, Ordering::Relaxed);
+            WINDOW.store(0, Ordering::Relaxed);
+            call("OnConnectionChange");
+            pump(100);
 
             call("OnDeactivate");
             pump(100);

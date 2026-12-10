@@ -1,5 +1,6 @@
 //! The banner window: a click-through popup owned by PL/SQL Developer's main window, shaped as
-//! a thin line along the window's top edge with a label on the title bar.
+//! a thin line along the window's top edge with a label on the title bar, in the colour of the
+//! connection's environment.
 //!
 //! - Owned, not a child: the IDE's own layout never sees it, it stays just above the main
 //!   window in the Z order (so other applications cover both), and Windows hides it with the
@@ -13,7 +14,7 @@
 //! Everything runs on the IDE's main thread: the plug-in calls, the hook and the timer.
 //! All entry points go through [`guard`], so a panic never unwinds into PL/SQL Developer.
 
-use crate::{label_span, Settings, SETTINGS_FILE};
+use crate::{label_span, Banner, Settings, SETTINGS_FILE};
 use plsqldev_core::{config, ide};
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
@@ -27,7 +28,7 @@ use windows_sys::Win32::UI::Accessibility::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-const CLASS: &str = "PlsqlDevProductionBanner";
+const CLASS: &str = "PlsqlDevConnectionBanner";
 const WM_REFRESH: u32 = WM_APP + 1;
 const POLL_MS: u32 = 1000;
 /// The connection list is walked at most this far when looking up the main connection.
@@ -63,9 +64,9 @@ struct State {
     settings: Settings,
     settings_stamp: Option<SystemTime>,
     settings_read: bool,
-    /// Banner text; empty when the connection in use is not a production one.
-    text: String,
-    /// Width of `text` in `font`, and what it was measured for.
+    /// What to show; its text is empty when there is no connection, or none to show a banner for.
+    banner: Banner,
+    /// Width of the banner text in `font`, and what it was measured for.
     text_width: i32,
     measured: (String, i32),
     geometry: Geometry,
@@ -84,7 +85,7 @@ thread_local! {
         settings: Settings::default(),
         settings_stamp: None,
         settings_read: false,
-        text: String::new(),
+        banner: Banner { text: String::new(), color: 0, text_color: 0 },
         text_width: 0,
         measured: (String::new(), 0),
         geometry: Geometry::default(),
@@ -166,7 +167,7 @@ pub fn stop() {
             st.font_dpi = 0;
         }
         UnregisterClassW(w(CLASS).as_ptr(), module());
-        st.text.clear();
+        st.banner = Banner::default();
     });
 }
 
@@ -286,15 +287,11 @@ unsafe fn refresh(st: &mut State) {
         return;
     }
     load_settings(st);
-    let text = if st.settings.production.is_empty() {
-        String::new()
-    } else {
-        connection_in_use()
-            .and_then(|c| st.settings.banner(&c.user, &c.database, &c.connect_as))
-            .unwrap_or_default()
-    };
-    if text != st.text {
-        st.text = text;
+    let banner = connection_in_use()
+        .and_then(|c| st.settings.banner(&c.user, &c.database, &c.connect_as))
+        .unwrap_or_default();
+    if banner != st.banner {
+        st.banner = banner;
         st.geometry = Geometry::default();
     }
     place(st);
@@ -374,10 +371,10 @@ unsafe fn ensure_font(st: &mut State, dpi: i32) {
 }
 
 unsafe fn measure(st: &mut State, dpi: i32) {
-    if st.measured.0 == st.text && st.measured.1 == dpi {
+    if st.measured.0 == st.banner.text && st.measured.1 == dpi {
         return;
     }
-    let text: Vec<u16> = st.text.encode_utf16().collect();
+    let text: Vec<u16> = st.banner.text.encode_utf16().collect();
     let dc = GetDC(null_mut());
     let old = SelectObject(dc, st.font);
     let mut size = SIZE { cx: 0, cy: 0 };
@@ -385,7 +382,7 @@ unsafe fn measure(st: &mut State, dpi: i32) {
     SelectObject(dc, old);
     ReleaseDC(null_mut(), dc);
     st.text_width = size.cx;
-    st.measured = (st.text.clone(), dpi);
+    st.measured = (st.banner.text.clone(), dpi);
 }
 
 /// Show the banner over the main window's title bar, or hide it when there is nothing to say
@@ -398,7 +395,7 @@ unsafe fn place(st: &mut State) {
         return;
     }
     let main = st.owner;
-    if st.text.is_empty() || IsWindowVisible(main) == 0 || IsIconic(main) != 0 {
+    if st.banner.text.is_empty() || IsWindowVisible(main) == 0 || IsIconic(main) != 0 {
         hide(st);
         return;
     }
@@ -450,20 +447,20 @@ unsafe fn paint(hwnd: HWND, st: &State) {
     let dc = BeginPaint(hwnd, &mut ps);
     let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     GetClientRect(hwnd, &mut client);
-    let brush = CreateSolidBrush(colorref(st.settings.color));
+    let brush = CreateSolidBrush(colorref(st.banner.color));
     FillRect(dc, &client, brush);
     DeleteObject(brush);
-    if !st.font.is_null() && !st.text.is_empty() {
+    if !st.font.is_null() && !st.banner.text.is_empty() {
         let old = SelectObject(dc, st.font);
         SetBkMode(dc, TRANSPARENT as i32);
-        SetTextColor(dc, colorref(st.settings.text_color));
+        SetTextColor(dc, colorref(st.banner.text_color));
         let mut label = RECT {
             left: st.geometry.label_x,
             top: 0,
             right: st.geometry.label_x + st.geometry.label_width,
             bottom: client.bottom,
         };
-        let text: Vec<u16> = st.text.encode_utf16().collect();
+        let text: Vec<u16> = st.banner.text.encode_utf16().collect();
         DrawTextW(
             dc,
             text.as_ptr(),
