@@ -33,6 +33,8 @@ Commands:
                        PL/SQL Developer under C:\\Program Files (one UAC prompt; the IDE must be closed)
   uninstall <plug-in>  remove it from those PlugIns folders (one UAC prompt)
   status [plug-in]     show built and installed copies, and whether PL/SQL Developer is running
+  release <plug-in>    build for publishing into dist/ (<file> + SHA256SUMS), with local paths
+                       stripped from the binary; refuses to run with uncommitted changes
 
 Plug-ins:         $(plugin_names)
 Versions found:   $(versions | tr '\n' ' ')
@@ -79,6 +81,29 @@ elevated() {
   local cmd="$1"
   powershell.exe -NoProfile -Command \
     "\$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',\"$cmd\"; exit \$p.ExitCode"
+}
+
+# Release build: same flags as .cargo/config.toml, plus path remapping so no local directory
+# (home, checkout, cargo registry) ends up in the binary's panic-location strings.
+cmd_release() {
+  if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
+    echo "error: uncommitted changes; a release is built from a clean commit" >&2; exit 6
+  fi
+  local flags="-C target-feature=+crt-static -C link-arg=/IGNORE:4099"
+  flags+=" --remap-path-prefix=$HOME/.cargo/registry/src=/cargo"
+  flags+=" --remap-path-prefix=$HOME/.cargo/git/checkouts=/cargo-git"
+  flags+=" --remap-path-prefix=$HOME/.rustup=/rustup"
+  flags+=" --remap-path-prefix=$ROOT=/src"
+  (cd "$ROOT" && RUSTFLAGS="$flags" cargo xwin build --release -p "$PACKAGE" --target-dir target/release-build)
+  local built="$ROOT/target/release-build/x86_64-pc-windows-msvc/release/$PACKAGE.dll"
+  rm -rf "$ROOT/dist" && mkdir -p "$ROOT/dist"
+  cp "$built" "$ROOT/dist/$TARGET_NAME"
+  (cd "$ROOT/dist" && sha256sum "$TARGET_NAME" > SHA256SUMS)
+  if grep -a -q -e "$HOME" -e "$ROOT" "$ROOT/dist/$TARGET_NAME"; then
+    echo "error: dist/$TARGET_NAME still contains a local path" >&2; exit 7
+  fi
+  echo "release files in $ROOT/dist (commit $(git -C "$ROOT" rev-parse --short HEAD)):"
+  cat "$ROOT/dist/SHA256SUMS"
 }
 
 cmd_build() {
@@ -162,6 +187,7 @@ case "${1:-}" in
   install) select_plugin "${2:-}"; cmd_install ;;
   uninstall) select_plugin "${2:-}"; cmd_uninstall ;;
   status) cmd_status "${2:-}" ;;
+  release) select_plugin "${2:-}"; cmd_release ;;
   ""|-h|--help|help) usage ;;
-  *) echo "error: unknown command '$1' (must be one of: build, install, uninstall, status)" >&2; usage >&2; exit 2 ;;
+  *) echo "error: unknown command '$1' (must be one of: build, install, uninstall, status, release)" >&2; usage >&2; exit 2 ;;
 esac

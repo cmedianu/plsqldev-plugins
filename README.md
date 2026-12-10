@@ -48,15 +48,8 @@ PL/SQL Developer locks loaded plug-ins, so close it before installing.
 ### Making a release
 
 1. Set the version in the plug-in's `Cargo.toml` and commit.
-2. Build from that clean commit: `cargo xwin build --release -p onepassword_plsqldev`.
-3. Copy the DLL under its install name and write the checksums:
-
-   ```bash
-   mkdir -p dist && cp target/x86_64-pc-windows-msvc/release/onepassword_plsqldev.dll dist/1Password.dll
-   (cd dist && sha256sum 1Password.dll > SHA256SUMS)
-   ```
-
-4. Tag the commit (`git tag -a v1.0.0 -m "v1.0.0"`) and attach the files in `dist/` to the release for that tag.
+2. Build the release files from that clean commit: `plsqldev.plugin release 1password`. It writes `dist/1Password.dll` and `dist/SHA256SUMS`, and builds with `--remap-path-prefix` so no local directory (home, checkout, cargo registry) ends up in the DLL's error-location strings; it stops if one still does.
+3. Tag the commit (`git tag -a v1.0.0 -m "v1.0.0"`), push the tag, and attach the files in `dist/` to the release for that tag (e.g. `gh release create v1.0.0 dist/*`).
 
 ## Writing a plug-in
 
