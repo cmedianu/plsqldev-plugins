@@ -57,13 +57,14 @@ pub static PLUGIN: Plugin = Plugin {
     name: "KeePassXC",
     cache_file: "keepassxc-accounts.json",
     window_class: "PlsqlDevKeePassXcConnect",
+    icon_svg: include_str!("../icon.svg"),
+    icon_index: 102,
     make_store,
 };
 
 plsqldev_core::export_plugin!(
     PLUGIN,
     "KeePassXC connections",
-    "KeePassXC",
     "Log on with credentials read from KeePassXC.\r\nEntries with the URL oracle://<user>@<DB>?proxies=...; <DB> is the TNS alias."
 );
 

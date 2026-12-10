@@ -60,13 +60,14 @@ pub static PLUGIN: Plugin = Plugin {
     name: "1Password",
     cache_file: "1password-accounts.json",
     window_class: "PlsqlDev1PasswordConnect",
+    icon_svg: include_str!("../icon.svg"),
+    icon_index: 101,
     make_store,
 };
 
 plsqldev_core::export_plugin!(
     PLUGIN,
     "1Password connections",
-    "1Password",
     "Log on with credentials read from 1Password.\r\nItems: '<DB> DB' and '<DB> DB <SCHEMA>'; <DB> is the TNS alias."
 );
 

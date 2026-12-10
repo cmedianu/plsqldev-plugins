@@ -7,10 +7,13 @@
 //! ```ignore
 //! static PLUGIN: plsqldev_core::Plugin = plsqldev_core::Plugin {
 //!     name: "Vault", cache_file: "vault-accounts.json", window_class: "PlsqlDevVaultConnect",
-//!     make_store,
+//!     icon_svg: include_str!("../icon.svg"), icon_index: 3, make_store,
 //! };
-//! plsqldev_core::export_plugin!(PLUGIN, "Vault connections", "Vault", "Log on with credentials from Vault.");
+//! plsqldev_core::export_plugin!(PLUGIN, "Vault connections", "Log on with credentials from Vault.");
 //! ```
+//!
+//! Every plug-in puts one button, labelled with its `name`, in the **Logon** group of the
+//! Plug-Ins ribbon tab.
 //!
 //! Interface notes (PlugInDoc\plugindoc.pdf in the PL/SQL Developer install folder):
 //! - The DLL exports plain C functions; only `IdentifyPlugIn` is required.
@@ -38,31 +41,58 @@ pub struct Plugin {
     pub cache_file: &'static str,
     /// Win32 window class of its dialog; unique per plug-in, as two can be loaded at once.
     pub window_class: &'static str,
+    /// Its ribbon button image: an SVG on a 37 x 37 raster; `#434A54` follows the IDE theme.
+    pub icon_svg: &'static str,
+    /// The image's number for the IDE (0..999), distinct per plug-in.
+    pub icon_index: i32,
     /// Builds its secret store (reading its settings) each time the dialog opens.
     pub make_store: fn() -> Result<Arc<dyn Store>, String>,
 }
 
+
 /// The exported functions PL/SQL Developer looks for. `$plugin` names a `static Plugin`; the
-/// literals are the description shown under Configure > Plug-Ins, the ribbon group name, and
-/// the About text.
+/// literals are the description shown under Configure > Plug-Ins and the About text.
 #[macro_export]
 macro_rules! export_plugin {
-    ($plugin:ident, $description:literal, $group:literal, $about:literal) => {
+    ($plugin:ident, $description:literal, $about:literal) => {
         #[cfg(windows)]
         mod __plsqldev_exports {
             use std::ffi::{c_char, c_int, c_void};
 
             const DESCRIPTION: &str = concat!($description, "\0");
-            const MENU_GROUP: &str = concat!("GROUP=", $group, "\0");
-            const MENU_CONNECT: &str = "LARGEITEM=Connect...\0";
+            // Every plug-in's button goes in the same ribbon group.
+            const MENU_GROUP: &str = "GROUP=Logon\0";
             const ABOUT: &str = concat!($about, "\0");
             const EMPTY: &str = "\0";
             const IX_GROUP: c_int = 10;
             const IX_CONNECT: c_int = 11;
 
             #[no_mangle]
-            pub extern "C" fn IdentifyPlugIn(_id: c_int) -> *const c_char {
+            pub extern "C" fn IdentifyPlugIn(id: c_int) -> *const c_char {
+                $crate::ide::set_plugin_id(id);
                 DESCRIPTION.as_ptr().cast()
+            }
+
+            /// The button label: the plug-in's name, as a ribbon item.
+            fn menu_connect() -> *const c_char {
+                static ITEM: std::sync::OnceLock<std::ffi::CString> = std::sync::OnceLock::new();
+                ITEM.get_or_init(|| {
+                    std::ffi::CString::new(format!("LARGEITEM={}", super::$plugin.name)).unwrap_or_default()
+                })
+                .as_ptr()
+            }
+
+            /// Called once PL/SQL Developer is fully initialised: set the button image.
+            #[no_mangle]
+            pub extern "C" fn OnActivate() {
+                let _ = std::panic::catch_unwind(|| {
+                    $crate::ide::set_button_icon(
+                        IX_CONNECT,
+                        super::$plugin.name,
+                        super::$plugin.icon_svg,
+                        super::$plugin.icon_index,
+                    )
+                });
             }
 
             #[no_mangle]
@@ -74,7 +104,7 @@ macro_rules! export_plugin {
             pub extern "C" fn CreateMenuItem(index: c_int) -> *const c_char {
                 match index {
                     IX_GROUP => MENU_GROUP.as_ptr().cast(),
-                    IX_CONNECT => MENU_CONNECT.as_ptr().cast(),
+                    IX_CONNECT => menu_connect(),
                     _ => EMPTY.as_ptr().cast(),
                 }
             }

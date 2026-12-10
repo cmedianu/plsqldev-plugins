@@ -2,14 +2,24 @@
 //! the numbers are those in PlugInDoc\Interface\PlugInIntf.pas.
 
 use std::ffi::{c_char, c_int, c_void, CString};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
+use std::sync::OnceLock;
 
 const SLOTS: usize = 300;
 static CALLBACKS: [AtomicPtr<c_void>; SLOTS] = [const { AtomicPtr::new(std::ptr::null_mut()) }; SLOTS];
 
+/// The id PL/SQL Developer gave this plug-in in IdentifyPlugIn.
+static PLUGIN_ID: AtomicI32 = AtomicI32::new(0);
+
 const IDE_GET_WINDOW_HANDLE: usize = 16;
 const IDE_SET_STATUS_MESSAGE: usize = 35;
 const IDE_SET_CONNECTION_AS: usize = 98;
+const IDE_CREATE_TOOL_BUTTON: usize = 150;
+const IDE_REGISTER_SVG: usize = 270;
+
+pub fn set_plugin_id(id: c_int) {
+    PLUGIN_ID.store(id, Ordering::Release);
+}
 
 pub fn register(index: c_int, addr: *mut c_void) {
     if let Some(slot) = usize::try_from(index).ok().and_then(|i| CALLBACKS.get(i)) {
@@ -39,6 +49,27 @@ pub fn set_status(text: &str) {
     if let Ok(t) = CString::new(text) {
         f(t.as_ptr());
     }
+}
+
+/// Give the ribbon item `menu_index` an SVG image (PL/SQL Developer 15 and later; older
+/// versions keep the default image). `svg_index` (0..999) names the image for the IDE.
+/// Returns false when the IDE lacks the calls.
+pub fn set_button_icon(menu_index: c_int, name: &str, svg: &str, svg_index: c_int) -> bool {
+    let (Some(reg), Some(btn)) = (slot(IDE_REGISTER_SVG), slot(IDE_CREATE_TOOL_BUTTON)) else {
+        return false;
+    };
+    let reg: extern "C" fn(c_int, *const c_char, c_int) = unsafe { std::mem::transmute(reg) };
+    // The last parameter is an HBITMAP; for a registered SVG the IDE takes its index there.
+    let btn: extern "C" fn(c_int, c_int, *const c_char, *const c_char, isize) = unsafe { std::mem::transmute(btn) };
+    // The IDE may keep the pointers, so the strings live for the life of the DLL.
+    static STRINGS: OnceLock<(CString, CString)> = OnceLock::new();
+    let (svg, name) = STRINGS.get_or_init(|| {
+        (CString::new(svg).unwrap_or_default(), CString::new(name).unwrap_or_default())
+    });
+    let id = PLUGIN_ID.load(Ordering::Acquire);
+    reg(id, svg.as_ptr(), svg_index);
+    btn(id, menu_index, name.as_ptr(), std::ptr::null(), svg_index as isize);
+    true
 }
 
 /// Reconnect the main session. `password` must be zero-terminated.
