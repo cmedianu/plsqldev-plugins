@@ -1,8 +1,9 @@
 [package]
 name = "onepassword_plsqldev"
-version = "0.2.0"
+version = "1.0.0"
 edition = "2021"
 description = "PL/SQL Developer plug-in that opens Oracle connections with credentials from 1Password"
+license = "MIT"
 publish = false
 
 [lib]
