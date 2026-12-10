@@ -12,7 +12,7 @@
 //! Account keys: `<vault id>/<item id>` or `<vault id>/<item id>#<section id>` (`#` alone =
 //! the item's own username/password).
 
-use crate::store::{split_schemas, Account, Password, Secret, Store};
+use plsqldev_core::store::{split_schemas, Account, Password, Secret, Store};
 use serde::Deserialize;
 use std::process::{Command, Stdio};
 
@@ -116,7 +116,7 @@ impl OnePassword {
 
     /// The tag that marks a multi-account Database item.
     fn expand_tag(&self) -> &str {
-        self.tag.as_deref().unwrap_or(crate::config::DEFAULT_TAG)
+        self.tag.as_deref().unwrap_or(crate::DEFAULT_TAG)
     }
 
     fn run(&self, args: &[&str]) -> Result<Vec<u8>, String> {

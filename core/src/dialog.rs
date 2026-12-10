@@ -2,7 +2,7 @@
 //! own column), connect-as, Refresh database / Refresh all.
 //!
 //! A plain Win32 window run modally over the IDE (owner disabled, own message loop).
-//! The accounts come from the disk cache (config::Cache); a refresh re-reads 1Password on a
+//! The accounts come from the disk cache (config::Cache); a refresh re-reads the secret store on a
 //! worker thread, posting progress lines and the result back as messages. Passwords are read
 //! only on connect, also on a worker thread; the IDE call itself happens on this (the IDE's
 //! main) thread.
@@ -10,12 +10,12 @@
 //! Click selects a row and sets Connect as (SYSDBA for SYS). Double-click connects right away
 //! with that default; Enter and the Connect button use what Connect as shows.
 
-use crate::config::{age, now, Cache, Settings};
+use crate::config::{age, now, Cache};
 use crate::ide;
 use crate::naming::{default_connect_as, logon_user, matches, ConnectAs};
-use crate::onepassword::OnePassword;
 use crate::rows::{merge_db, rows_of, Row, COLUMNS};
 use crate::store::{Account, Secret, Store};
+use crate::Plugin;
 use std::ptr::null_mut;
 use std::sync::Arc;
 use windows_sys::Win32::Foundation::*;
@@ -26,8 +26,6 @@ use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-const CLASS: &str = "PlsqlDev1PasswordConnect";
-const TITLE: &str = "Connect from 1Password";
 
 /// Static control style (in windows-sys it sits behind an unrelated feature).
 const SS_NOPREFIX: u32 = 0x80;
@@ -51,9 +49,9 @@ fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-pub fn message(text: &str) {
+pub fn message(caption: &str, text: &str) {
     let owner = ide::main_window() as HWND;
-    unsafe { MessageBoxW(owner, w(text).as_ptr(), w("1Password").as_ptr(), MB_OK | MB_ICONWARNING) };
+    unsafe { MessageBoxW(owner, w(text).as_ptr(), w(caption).as_ptr(), MB_OK | MB_ICONWARNING) };
 }
 
 struct Pending {
@@ -63,6 +61,7 @@ struct Pending {
 }
 
 struct State {
+    plugin: &'static Plugin,
     hwnd: HWND,
     owner: HWND,
     search: HWND,
@@ -85,10 +84,11 @@ struct State {
     done: bool,
 }
 
-pub fn show() {
-    let settings = Settings::load();
-    let store: Arc<dyn Store> = Arc::new(OnePassword { op: settings.op, vaults: settings.vaults, tag: settings.tag });
-    unsafe { run(store) };
+pub fn show(plugin: &'static Plugin) {
+    match (plugin.make_store)() {
+        Ok(store) => unsafe { run(plugin, store) },
+        Err(e) => message(plugin.name, &e),
+    }
 }
 
 unsafe fn module() -> HINSTANCE {
@@ -101,11 +101,11 @@ unsafe fn module() -> HINSTANCE {
     h
 }
 
-unsafe fn run(store: Arc<dyn Store>) {
+unsafe fn run(plugin: &'static Plugin, store: Arc<dyn Store>) {
     let icc = INITCOMMONCONTROLSEX { dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES };
     InitCommonControlsEx(&icc);
     let inst = module();
-    let class = w(CLASS);
+    let class = w(plugin.window_class);
     let wc = WNDCLASSEXW {
         cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
         style: 0,
@@ -141,9 +141,9 @@ unsafe fn run(store: Arc<dyn Store>) {
     } else {
         (CW_USEDEFAULT, CW_USEDEFAULT)
     };
-    let hwnd = CreateWindowExW(ex, class.as_ptr(), w(TITLE).as_ptr(), style, x, y, ww, wh, owner, null_mut(), inst, std::ptr::null());
+    let hwnd = CreateWindowExW(ex, class.as_ptr(), w(&format!("Connect from {}", plugin.name)).as_ptr(), style, x, y, ww, wh, owner, null_mut(), inst, std::ptr::null());
     if hwnd.is_null() {
-        message("Could not open the 1Password dialog.");
+        message(plugin.name, "Could not open the dialog.");
         return;
     }
 
@@ -203,6 +203,7 @@ unsafe fn run(store: Arc<dyn Store>) {
     ctl("BUTTON", "Cancel", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 560, 482, 90, 28, ID_CANCEL);
 
     let state = Box::into_raw(Box::new(State {
+        plugin,
         hwnd,
         owner,
         search,
@@ -226,7 +227,7 @@ unsafe fn run(store: Arc<dyn Store>) {
     }));
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, state as isize);
 
-    match Cache::load() {
+    match Cache::load(plugin.cache_file) {
         Some(cache) => (*state).set_accounts(cache.accounts, cache.saved),
         None => (*state).load(None), // first use: nothing cached yet
     }
@@ -369,7 +370,7 @@ impl State {
 
     unsafe fn ready_status(&self) {
         self.set_status(&if self.accounts.is_empty() {
-            format!("No accounts found in {}. Check the vaults in 1password.ini, then Refresh all.", self.store.name())
+            format!("No accounts found in {}. Check the plug-in's settings and items, then Refresh all.", self.store.name())
         } else {
             format!(
                 "{} logons, read from {} {}. Double-click connects (SYS as SYSDBA); Enter uses Connect as.",
@@ -424,7 +425,7 @@ impl State {
             }
         };
         let cache = Cache { saved: if db.is_some() { self.saved.max(1) } else { now() }, accounts };
-        let saved = cache.save();
+        let saved = cache.save(self.plugin.cache_file);
         if self.cancel_pending {
             self.done = true;
             return;
@@ -593,7 +594,7 @@ impl State {
         let as_note = if p.connect_as == ConnectAs::Normal { String::new() } else { format!(" as {}", p.connect_as.label()) };
         match ok {
             Ok(true) => {
-                ide::set_status(&format!("Connected to {} as {user}{as_note} (1Password)", p.account.parsed.db));
+                ide::set_status(&format!("Connected to {} as {user}{as_note} ({})", p.account.parsed.db, self.store.name()));
                 self.done = true;
             }
             Ok(false) | Err(_) => {
@@ -615,7 +616,7 @@ impl State {
 
     unsafe fn cancel(&mut self) {
         if self.busy {
-            // A 1Password call is still running: hide now, finish when its result arrives.
+            // A secret-store call is still running: hide now, finish when its result arrives.
             self.cancel_pending = true;
             ShowWindow(self.hwnd, SW_HIDE);
             if !self.owner.is_null() {
