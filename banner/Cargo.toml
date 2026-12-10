@@ -1,6 +1,6 @@
 [package]
 name = "banner_plsqldev"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "PL/SQL Developer plug-in that shows a banner naming the database and user of the connection in use, coloured by environment"
 license = "MIT"

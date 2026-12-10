@@ -1,6 +1,6 @@
 # 1Password plug-in for PL/SQL Developer
 
-Log on to Oracle from PL/SQL Developer with credentials kept in 1Password. A **Connect** button lists your database accounts from 1Password; pick one and the plug-in reads the password through the 1Password CLI and logs you on. Passwords are never typed, never saved in PL/SQL Developer and never written to disk by the plug-in.
+Log on to Oracle from PL/SQL Developer with credentials kept in 1Password. A **1Password** button lists your database accounts from 1Password; pick one and the plug-in reads the password through the 1Password CLI and logs you on. Passwords are never typed, never saved in PL/SQL Developer and never written to disk by the plug-in.
 
 - One row per way to log on: each account, plus one row per schema your own login proxies into (`scott[APP_OWNER]`).
 - Search across database, user, proxy schema and item name; Enter or a double-click connects.
@@ -22,15 +22,25 @@ Log on to Oracle from PL/SQL Developer with credentials kept in 1Password. A **C
 1. Download `1Password.dll` from the release (and `SHA256SUMS`, to check it: `certutil -hashfile 1Password.dll SHA256` in a Command Prompt should print the same hash).
 2. Close PL/SQL Developer.
 3. Copy `1Password.dll` into the `PlugIns` folder of your installation, e.g. `C:\Program Files\PLSQL Developer 17\PlugIns\`. Windows asks for administrator rights, as for any change under Program Files.
-4. Start PL/SQL Developer. A **1Password** group with a **Connect...** button appears on the **Plug-Ins** ribbon tab. If it does not, tick **1Password connections** under **Configure > Plug-Ins** and restart.
+4. Start PL/SQL Developer. A **1Password** button appears in the **Logon** group of the **Plug-Ins** ribbon tab. If it does not, tick **1Password connections** under **Configure > Plug-Ins** and restart.
 
 To uninstall, close PL/SQL Developer and delete `1Password.dll` from the `PlugIns` folder. The plug-in's own files are listed under [Files](#files).
 
 Optional: to have PL/SQL Developer start without its logon dialog, so you log on through the plug-in, add the line `nologon=1` to `%APPDATA%\PLSQL Developer 17\params.ini` (use your version number).
 
-## Set up your 1Password items
+## How your items must look
 
-The plug-in lists items that carry the tag **`oracle`** and follow one of these shapes. Use the **Database** item category (Login items also work, but 1Password keeps asking them for a website). Only the username and password are read; server, port and database fields are not used, because the database name in the title is looked up in `tnsnames.ora`.
+The plug-in lists an item only when all of these hold:
+
+| Requirement | Detail |
+|---|---|
+| **Tag** | `oracle` (another tag, or none, is a [setting](#settings)). The tag filter is applied by 1Password, so untagged items are never seen. |
+| **Category** | **Database** (recommended) or **Login**. Login items work too, but 1Password keeps asking them for a website. |
+| **Title** | `<DB> DB` or `<DB> DB <SCHEMA>`, where `<DB>` is the TNS alias, e.g. `SALES DB`, `SALES DB SYS`. Exactly one space around `DB`; `<DB>` itself has no spaces. Any other title only works for a Database item holding several accounts (see below). |
+| **Fields** | `username` and `password` (the built-in ones). Optional: a text field `proxies` on your own login. |
+| **Vault** | Any vault (all are searched), unless the [settings](#settings) name vaults. |
+
+Only the username, password and `proxies` field are read; server, port and database fields are not used, because `<DB>` from the title is looked up in `tnsnames.ora`.
 
 ### One item per account
 
@@ -52,7 +62,7 @@ The database is the item's **alias** field (a TNS alias, e.g. `myadb_medium`); w
 
 ## Using it
 
-Click **1Password > Connect...** on the Plug-Ins tab. The dialog shows a table with one row per logon:
+Click **1Password** on the Plug-Ins tab. The dialog shows a table with one row per logon:
 
 | Database | User | Proxy to | 1Password item |
 |---|---|---|---|
