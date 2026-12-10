@@ -13,6 +13,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "banner_plsqldev"
+version = "1.0.0"
+dependencies = [
+ "plsqldev_core",
+ "windows-sys",
+]
+
+[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

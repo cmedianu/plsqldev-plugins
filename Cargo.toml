@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "1password", "keepassxc"]
+members = ["core", "1password", "keepassxc", "banner"]
 
 [profile.release]
 opt-level = "s"

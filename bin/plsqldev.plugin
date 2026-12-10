@@ -9,6 +9,7 @@ OUT="$ROOT/target/x86_64-pc-windows-msvc/release"
 PLUGINS="
 1password onepassword_plsqldev 1Password.dll
 keepassxc keepassxc_plsqldev KeePassXC.dll
+banner banner_plsqldev ProdBanner.dll
 "
 plugin_names() { awk 'NF{print $1}' <<<"$PLUGINS" | tr '\n' ' ' | sed 's/ $//'; }
 plugin_field() { awk -v n="$1" -v f="$2" '$1==n{print $f}' <<<"$PLUGINS"; }

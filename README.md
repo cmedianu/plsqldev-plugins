@@ -5,6 +5,7 @@ Plug-ins for [PL/SQL Developer](https://www.allroundautomations.com/products/pl-
 | Plug-in | File | What it does |
 |---|---|---|
 | [1Password](1password/README.md) | `1Password.dll` | log on to Oracle with credentials kept in 1Password |
+| [Production banner](banner/README.md) | `ProdBanner.dll` | show a banner naming database and user while the connection in use is a production database |
 
 ## Installing a release
 
@@ -45,6 +46,10 @@ plsqldev.plugin uninstall 1password   # remove it
 
 PL/SQL Developer locks loaded plug-ins, so close it before installing.
 
+### Production banner
+
+`plsqldev.plugin install banner` builds and installs `ProdBanner.dll`. It has no button: list your production databases in `%APPDATA%\plsqldev-plugins\banner.ini` (`production=SALES,HR`) and the banner shows on the title bar while the active window's connection is one of them. Details and the other settings are in the [banner README](banner/README.md).
+
 ### Making a release
 
 1. Set the version in the plug-in's `Cargo.toml` and commit.
@@ -60,6 +65,7 @@ The interface is documented in `PlugInDoc\plugindoc.pdf` in the PL/SQL Developer
 - The IDE hands the plug-in its functions one by one through `RegisterCallback(index, address)`; the index numbers are listed in `PlugInIntf.pas`.
 - Since version 12, menu items are given as `GROUP=...`, `ITEM=...`, `LARGEITEM=...` lines for the ribbon.
 - Connection calls: `IDE_SetConnection` (70), `IDE_SetConnectionAs` (98), `IDE_AddConnection` (242), `IDE_ConnectConnection` (243).
+- Reading connections: `IDE_GetConnectionInfo` (12) for the main one, `IDE_GetWindowConnection` (245) for the active window's index into the list that `IDE_GetConnectionInfoEx` (240) walks. The IDE reports changes through the optional exports `OnConnectionChange`, `OnWindowChange` and `OnWindowConnectionChange`.
 
 A 32-bit and a 64-bit PL/SQL Developer each need a plug-in built for them; these are built for 64-bit only.
 
