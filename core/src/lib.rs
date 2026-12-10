@@ -112,6 +112,7 @@ macro_rules! export_plugin {
             #[no_mangle]
             pub extern "C" fn OnMenuClick(index: c_int) {
                 if index == IX_CONNECT && std::panic::catch_unwind(|| $crate::dialog::show(&super::$plugin)).is_err() {
+                    $crate::dialog::recover();
                     $crate::dialog::message(
                         super::$plugin.name,
                         "The plug-in hit an internal error; nothing was changed.",

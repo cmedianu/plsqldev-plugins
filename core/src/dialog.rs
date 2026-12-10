@@ -49,6 +49,15 @@ fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// After a caught panic: make sure the IDE's main window takes input again (the dialog disables
+/// it while open).
+pub fn recover() {
+    let owner = ide::main_window() as HWND;
+    if !owner.is_null() {
+        unsafe { EnableWindow(owner, 1) };
+    }
+}
+
 pub fn message(caption: &str, text: &str) {
     let owner = ide::main_window() as HWND;
     unsafe { MessageBoxW(owner, w(text).as_ptr(), w(caption).as_ptr(), MB_OK | MB_ICONWARNING) };
@@ -267,7 +276,23 @@ unsafe fn run(plugin: &'static Plugin, store: Arc<dyn Store>) {
     DeleteObject(state.font);
 }
 
+/// Window procedure. A panic unwinding into Windows would end PL/SQL Developer, so one is caught
+/// here: the dialog says so and closes, and the IDE keeps running.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(hwnd, msg, wp, lp))) {
+        Ok(r) => r,
+        Err(_) => {
+            let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut State;
+            if !state.is_null() {
+                (*state).done = true;
+                message((*state).plugin.name, "The plug-in hit an internal error and closed its dialog; PL/SQL Developer is not affected.");
+            }
+            0
+        }
+    }
+}
+
+unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut State;
     if state.is_null() {
         // Late results of a closed dialog: free them (a secret wipes itself on drop).
@@ -341,6 +366,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
+/// Run store code on a worker thread, turning a panic into an error the dialog can show.
+fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .unwrap_or_else(|_| Err("internal error in the plug-in; nothing was changed".into()))
+}
+
 /// Post a boxed value to `hwnd`; frees it here if the window is gone.
 fn post<T>(target: isize, msg: u32, value: T) {
     let ptr = Box::into_raw(Box::new(value));
@@ -404,7 +435,7 @@ impl State {
         let store = Arc::clone(&self.store);
         let target = self.hwnd as isize;
         std::thread::spawn(move || {
-            let result = store.list(db.as_deref(), &mut |line| post(target, WM_PROGRESS, line));
+            let result = guarded(|| store.list(db.as_deref(), &mut |line| post(target, WM_PROGRESS, line)));
             post(target, WM_LIST_LOADED, (db, result));
         });
     }
@@ -413,7 +444,8 @@ impl State {
         self.set_busy(false);
         let accounts = match result {
             Ok(fresh) => match &db {
-                Some(d) => merge_db(std::mem::take(&mut self.accounts), d, fresh),
+                // A copy: the table's rows index into self.accounts until set_accounts replaces both.
+                Some(d) => merge_db(self.accounts.clone(), d, fresh),
                 None => fresh,
             },
             Err(e) => {
@@ -562,7 +594,7 @@ impl State {
         let a = account.clone();
         let target = self.hwnd as isize;
         self.pending = Some(Pending { account, proxy, connect_as });
-        std::thread::spawn(move || post(target, WM_SECRET_READ, store.secret(&a)));
+        std::thread::spawn(move || post(target, WM_SECRET_READ, guarded(|| store.secret(&a))));
     }
 
     unsafe fn on_secret(&mut self, result: Result<Secret, String>) {
