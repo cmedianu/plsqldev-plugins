@@ -7,7 +7,7 @@
 //! ```ignore
 //! static PLUGIN: plsqldev_core::Plugin = plsqldev_core::Plugin {
 //!     name: "Vault", cache_file: "vault-accounts.json", window_class: "PlsqlDevVaultConnect",
-//!     icon_svg: include_str!("../icon.svg"), icon_index: 3, make_store,
+//!     icon_svg: include_str!("../icon.svg"), icon_index: 3, per_database_refresh: false, make_store,
 //! };
 //! plsqldev_core::export_plugin!(PLUGIN, "Vault connections", "Log on with credentials from Vault.");
 //! ```
@@ -45,6 +45,9 @@ pub struct Plugin {
     pub icon_svg: &'static str,
     /// The image's number for the IDE (0..999), distinct per plug-in.
     pub icon_index: i32,
+    /// Whether its dialog offers "Refresh database" next to "Refresh all". A store whose full
+    /// listing is quick sets false and gets a single "Refresh" button.
+    pub per_database_refresh: bool,
     /// Builds its secret store (reading its settings) each time the dialog opens.
     pub make_store: fn() -> Result<Arc<dyn Store>, String>,
 }

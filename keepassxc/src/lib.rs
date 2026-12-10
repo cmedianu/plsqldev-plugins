@@ -59,6 +59,7 @@ pub static PLUGIN: Plugin = Plugin {
     window_class: "PlsqlDevKeePassXcConnect",
     icon_svg: include_str!("../icon.svg"),
     icon_index: 102,
+    per_database_refresh: false,
     make_store,
 };
 

@@ -62,6 +62,7 @@ pub static PLUGIN: Plugin = Plugin {
     window_class: "PlsqlDev1PasswordConnect",
     icon_svg: include_str!("../icon.svg"),
     icon_index: 101,
+    per_database_refresh: true,
     make_store,
 };
 

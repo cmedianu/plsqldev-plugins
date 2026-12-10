@@ -1,5 +1,5 @@
 //! The Connect dialog: search box, a table with one row per logon (proxy logons marked in their
-//! own column), connect-as, Refresh database / Refresh all.
+//! own column), connect-as, and Refresh (or Refresh database / Refresh all for a slow store).
 //!
 //! A plain Win32 window run modally over the IDE (owner disabled, own message loop).
 //! The accounts come from the disk cache (config::Cache); a refresh re-reads the secret store on a
@@ -206,8 +206,15 @@ unsafe fn run(plugin: &'static Plugin, store: Arc<dyn Store>) {
         SendMessageW(as_combo, CB_ADDSTRING, 0, w(c.label()).as_ptr() as isize);
     }
     let status = ctl("STATIC", "", SS_NOPREFIX, 0, 10, 440, 640, 36, 0);
-    let refresh_db = ctl("BUTTON", "Refresh &database", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 10, 482, 120, 28, ID_REFRESH_DB);
-    let refresh_all = ctl("BUTTON", "Refresh a&ll", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 140, 482, 100, 28, ID_REFRESH_ALL);
+    // A slow store gets a per-database refresh too; a quick one only "Refresh".
+    let (refresh_db, refresh_all) = if plugin.per_database_refresh {
+        (
+            ctl("BUTTON", "Refresh &database", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 10, 482, 120, 28, ID_REFRESH_DB),
+            ctl("BUTTON", "Refresh a&ll", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 140, 482, 100, 28, ID_REFRESH_ALL),
+        )
+    } else {
+        (null_mut(), ctl("BUTTON", "&Refresh", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 10, 482, 100, 28, ID_REFRESH_ALL))
+    };
     let connect = ctl("BUTTON", "&Connect", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 460, 482, 90, 28, ID_OK);
     ctl("BUTTON", "Cancel", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 560, 482, 90, 28, ID_CANCEL);
 
@@ -394,14 +401,19 @@ impl State {
 
     unsafe fn set_busy(&mut self, busy: bool) {
         self.busy = busy;
-        for h in [self.connect, self.refresh_db, self.refresh_all] {
+        for h in [self.connect, self.refresh_db, self.refresh_all].into_iter().filter(|h| !h.is_null()) {
             EnableWindow(h, (!busy) as i32);
         }
     }
 
+    /// The name of the button that re-reads everything.
+    fn refresh_label(&self) -> &'static str {
+        if self.plugin.per_database_refresh { "Refresh all" } else { "Refresh" }
+    }
+
     unsafe fn ready_status(&self) {
         self.set_status(&if self.accounts.is_empty() {
-            format!("No accounts found in {}. Check the plug-in's settings and items, then Refresh all.", self.store.name())
+            format!("No accounts found in {}. Check the plug-in's settings and items, then {}.", self.store.name(), self.refresh_label())
         } else {
             format!(
                 "{} logons, read from {} {}. Double-click connects (SYS as SYSDBA); Enter uses Connect as.",
